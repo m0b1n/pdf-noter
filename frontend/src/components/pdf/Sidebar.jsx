@@ -1,4 +1,4 @@
-import { memo, useCallback, useState } from "react";
+import { memo, useCallback, useMemo, useState } from "react";
 import "./PdfHighlighterViewer.css";
 
 const CATEGORIES = [
@@ -10,9 +10,13 @@ const INITIAL_CATEGORIES = ["ai-summaries", "highlights"];
 const SUMMARY_PREVIEW_LENGTH = 120;
 const HIGHLIGHT_PREVIEW_LENGTH = 60;
 
+const normalizeText = (value = "") =>
+  String(value).replace(/\s+/g, " ").trim().toLowerCase();
+
 const Sidebar = memo(({ summaries = [], highlights = [], onOpenSummary, onScrollToHighlight }) => {
   const [selectedCategories, setSelectedCategories] = useState(() => new Set(INITIAL_CATEGORIES));
   const [collapsed, setCollapsed] = useState(false);
+  const [highlightSearch, setHighlightSearch] = useState("");
 
   const onToggleCategory = useCallback((categoryId) => {
     setSelectedCategories((prev) => {
@@ -40,7 +44,9 @@ const Sidebar = memo(({ summaries = [], highlights = [], onOpenSummary, onScroll
 
   const getHighlightPreview = useCallback((text) => {
     if (!text) return "Area Highlight";
-    return text.length > HIGHLIGHT_PREVIEW_LENGTH ? `${text.substring(0, HIGHLIGHT_PREVIEW_LENGTH)}...` : text;
+    return text.length > HIGHLIGHT_PREVIEW_LENGTH
+      ? `${text.substring(0, HIGHLIGHT_PREVIEW_LENGTH)}...`
+      : text;
   }, []);
 
   const handleSummaryKeyDown = useCallback(
@@ -62,6 +68,29 @@ const Sidebar = memo(({ summaries = [], highlights = [], onOpenSummary, onScroll
     },
     [onScrollToHighlight]
   );
+
+  const filteredHighlights = useMemo(() => {
+    const query = normalizeText(highlightSearch);
+
+    if (!query) return highlights;
+
+    return highlights.filter((h) => {
+      const haystack = [
+        h.content?.text,
+        h.comment?.text,
+        h.aiData?.meaning,
+        h.aiData?.persian_meaning,
+        h.aiData?.example_en,
+        ...(Array.isArray(h.aiData?.synonyms) ? h.aiData.synonyms : []),
+      ]
+        .filter(Boolean)
+        .join(" ");
+
+      return normalizeText(haystack).includes(query);
+    });
+  }, [highlights, highlightSearch]);
+
+  const hasSearch = highlightSearch.trim().length > 0;
 
   return (
     <div className={`sidebar-panel ${collapsed ? "panel-collapsed" : ""}`}>
@@ -144,15 +173,34 @@ const Sidebar = memo(({ summaries = [], highlights = [], onOpenSummary, onScroll
                   <span className="sidebar-section-icon">📌</span>
                   Saved Highlights
                 </h5>
+
+                <div className="highlight-search-wrap">
+                  <span className="highlight-search-icon">⌕</span>
+                  <input
+                    type="text"
+                    value={highlightSearch}
+                    onChange={(e) => setHighlightSearch(e.target.value)}
+                    className="highlight-search-input highlight-search-input-with-icon"
+                    placeholder="Search word, note, meaning..."
+                    aria-label="Search saved highlights"
+                  />
+                </div>
+
                 {highlights.length === 0 ? (
                   <div className="empty-state">
                     <p className="empty-state-text">
                       No highlights yet. Select text and add highlights to save important passages.
                     </p>
                   </div>
+                ) : filteredHighlights.length === 0 ? (
+                  <div className="empty-state">
+                    <p className="empty-state-text">
+                      No saved result found for "{highlightSearch.trim()}".
+                    </p>
+                  </div>
                 ) : (
                   <div className="highlight-list">
-                    {highlights.map((h) => (
+                    {filteredHighlights.map((h) => (
                       <div
                         key={h.id}
                         onClick={() => onScrollToHighlight(h)}
@@ -165,23 +213,47 @@ const Sidebar = memo(({ summaries = [], highlights = [], onOpenSummary, onScroll
                         <div className="highlight-card-header">
                           <span className="highlight-page-badge">Page {h.position.pageNumber}</span>
                         </div>
-                        <div className="highlight-card">
-                          <p className="highlight-card-text">
-                            <strong>{h.content?.text}</strong>
+
+                        <p className="highlight-card-text">
+                          <strong>{getHighlightPreview(h.content?.text)}</strong>
+                        </p>
+
+                        {!!h.comment?.text && (
+                          <p className="highlight-card-text highlight-note-text">
+                            {h.comment.text}
                           </p>
+                        )}
 
-                          <p className="highlight-card-text">
-                            {h.comment?.text}
-                          </p>
+                        {hasSearch && !!h.aiData?.meaning && (
+                          <div className="highlight-meaning-box">
+                            <div className="highlight-meaning-label">Meaning</div>
+                            <div className="highlight-meaning-text">{h.aiData.meaning}</div>
 
-                          {h.isLoading && (
-                            <p className="highlight-card-status">Generating...</p>
-                          )}
+                            {!!h.aiData?.persian_meaning && (
+                              <>
+                                <div className="highlight-meaning-label">Persian</div>
+                                <div className="highlight-meaning-text">{h.aiData.persian_meaning}</div>
+                              </>
+                            )}
 
-                          {h.hasError && (
-                            <p className="highlight-card-status error">Generation failed</p>
-                          )}
-                        </div>
+                            {Array.isArray(h.aiData?.synonyms) && h.aiData.synonyms.length > 0 && (
+                              <>
+                                <div className="highlight-meaning-label">Synonyms</div>
+                                <div className="highlight-meaning-text">
+                                  {h.aiData.synonyms.join(", ")}
+                                </div>
+                              </>
+                            )}
+                          </div>
+                        )}
+
+                        {h.isLoading && (
+                          <p className="highlight-card-status">Generating...</p>
+                        )}
+
+                        {h.hasError && (
+                          <p className="highlight-card-status error">Generation failed</p>
+                        )}
                       </div>
                     ))}
                   </div>
