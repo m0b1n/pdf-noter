@@ -1,4 +1,5 @@
 from pathlib import Path
+import argparse
 
 from app.core.config import settings
 from app.rag.retriever import retrieve_relevant_chunks
@@ -90,6 +91,10 @@ def evaluate_keywords(matches, expected_keywords):
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--reranker", action="store_true")
+    parser.add_argument("--keyword", action="store_true")
+    args = parser.parse_args()
     pdf_dir = Path(settings.pdf_dir)
     doc_id = "ArtOfWar.pdf"
 
@@ -115,6 +120,8 @@ def main():
             question=question,
             doc_id=doc_id,
             top_k=5,
+            use_reranker=args.reranker,
+            use_keyword_search=args.keyword,
         )
 
         evaluation = evaluate_keywords(matches, expected_keywords)

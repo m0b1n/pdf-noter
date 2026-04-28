@@ -11,8 +11,8 @@ class Settings(BaseSettings):
     embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
     embedding_batch_size: int = 32
 
-    rag_chunk_size: int = 500
-    rag_chunk_overlap: int = 100
+    rag_chunk_size: int = 350 
+    rag_chunk_overlap: int = 75
     reranker_model: str = "BAAI/bge-reranker-base"
     reranker_enabled: bool = True
     reranker_candidate_k: int = 30
