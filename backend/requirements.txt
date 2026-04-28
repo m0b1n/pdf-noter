@@ -13,3 +13,8 @@ pgvector
 psycopg[binary]
 qdrant-client
 ollama  
+chromadb 
+sentence-transformers
+FlagEmbedding
+torch
+transformers 

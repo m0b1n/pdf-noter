@@ -4,3 +4,5 @@ __pycache__/
 
 pdfs/*
 .env
+vector_db/*
+vector_db

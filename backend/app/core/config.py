@@ -6,4 +6,17 @@ class Settings(BaseSettings):
     # repo_root/pdfs (backend folder is repo_root/backend)
     pdf_dir: str = str((Path(__file__).resolve().parents[3] / "pdfs").resolve())
 
+    vector_db_dir: str = str((Path(__file__).resolve().parents[3] / "vector_db").resolve())
+
+    embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
+    embedding_batch_size: int = 32
+
+    rag_chunk_size: int = 500
+    rag_chunk_overlap: int = 100
+    reranker_model: str = "BAAI/bge-reranker-base"
+    reranker_enabled: bool = True
+    reranker_candidate_k: int = 30
+    reranker_final_k: int = 5
+
 settings = Settings()
+
