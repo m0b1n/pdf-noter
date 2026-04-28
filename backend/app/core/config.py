@@ -13,10 +13,13 @@ class Settings(BaseSettings):
 
     rag_chunk_size: int = 350 
     rag_chunk_overlap: int = 75
+    
     reranker_model: str = "BAAI/bge-reranker-base"
     reranker_enabled: bool = True
     reranker_candidate_k: int = 30
     reranker_final_k: int = 5
+
+    rrf_k: int = 60
 
 settings = Settings()
 

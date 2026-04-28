@@ -157,7 +157,12 @@ def main():
             print(
                 f"\n[{index}] "
                 f"vector_score={match.get('score')} "
+                f"keyword_score={match.get('keyword_score')} "
+                f"rrf_score={match.get('rrf_score')} "
                 f"rerank_score={match.get('rerank_score')} "
+                f"vector_rank={match.get('vector_rank')} "
+                f"bm25_rank={match.get('bm25_rank')} "
+                f"sources={match.get('retrieval_sources')} "
                 f"page={metadata.get('page')} "
                 f"chunk={metadata.get('chunk_index')}"
             )

@@ -6,34 +6,51 @@ from app.rag.reranker import rerank_chunks
 from app.rag.vector_store import query_vectors
 
 
-def merge_chunks(*chunk_lists: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    merged = {}
+def reciprocal_rank_fusion(
+    vector_chunks: List[Dict[str, Any]],
+    keyword_chunks: List[Dict[str, Any]],
+    rrf_k: int = 60,
+) -> List[Dict[str, Any]]:
+    fused = {}
 
-    for chunks in chunk_lists:
-        for chunk in chunks:
+    def add_chunks(chunks: List[Dict[str, Any]], source_name: str):
+        for rank, chunk in enumerate(chunks, start=1):
             chunk_id = chunk["id"]
 
-            if chunk_id not in merged:
-                merged[chunk_id] = chunk
-            else:
-                existing = merged[chunk_id]
+            if chunk_id not in fused:
+                fused[chunk_id] = dict(chunk)
+                fused[chunk_id]["rrf_score"] = 0.0
+                fused[chunk_id]["retrieval_sources"] = []
 
-                if "score" in chunk:
-                    existing["score"] = chunk.get("score")
+            fused[chunk_id]["rrf_score"] += 1.0 / (rrf_k + rank)
+            fused[chunk_id]["retrieval_sources"].append(source_name)
 
-                if "keyword_score" in chunk:
-                    existing["keyword_score"] = chunk.get("keyword_score")
-                    existing["matched_terms"] = chunk.get("matched_terms", [])
+            if source_name == "vector":
+                fused[chunk_id]["vector_rank"] = rank
+                fused[chunk_id]["score"] = chunk.get("score")
 
-    return list(merged.values())
+            if source_name == "bm25":
+                fused[chunk_id]["bm25_rank"] = rank
+                fused[chunk_id]["keyword_score"] = chunk.get("keyword_score")
 
+    add_chunks(vector_chunks, "vector")
+    add_chunks(keyword_chunks, "bm25")
+
+    results = list(fused.values())
+
+    results.sort(
+        key=lambda item: item["rrf_score"],
+        reverse=True,
+    )
+
+    return results
 
 def retrieve_relevant_chunks(
     question: str,
     doc_id: Optional[str] = None,
     top_k: int = 5,
-    use_reranker: bool = True,
-    use_keyword_search: bool = True,
+    use_reranker: bool = False,
+    use_keyword_search: bool = False,
 ) -> List[Dict[str, Any]]:
     candidate_k = max(settings.reranker_candidate_k, top_k)
 
@@ -52,10 +69,17 @@ def retrieve_relevant_chunks(
             top_k=candidate_k,
         )
 
-    candidates = merge_chunks(
-        vector_candidates,
-        keyword_candidates,
-    )
+    if use_keyword_search:
+        candidates = reciprocal_rank_fusion(
+            vector_chunks=vector_candidates,
+            keyword_chunks=keyword_candidates,
+            rrf_k=settings.rrf_k,
+        )
+    else:
+        candidates = vector_candidates
+
+    # Keep reranker input controlled
+    candidates = candidates[:candidate_k]
 
     if use_reranker and settings.reranker_enabled:
         return rerank_chunks(
