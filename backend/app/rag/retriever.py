@@ -49,16 +49,20 @@ def retrieve_relevant_chunks(
     question: str,
     doc_id: Optional[str] = None,
     top_k: int = 5,
-    use_reranker: bool = False,
+    use_vector_search: bool = True,
     use_keyword_search: bool = False,
+    use_reranker: bool = False,
 ) -> List[Dict[str, Any]]:
     candidate_k = max(settings.reranker_candidate_k, top_k)
 
-    vector_candidates = query_vectors(
-        question=question,
-        doc_id=doc_id,
-        top_k=candidate_k,
-    )
+    vector_candidates = []
+
+    if use_vector_search:
+        vector_candidates = query_vectors(
+            question=question,
+            doc_id=doc_id,
+            top_k=candidate_k,
+        )
 
     keyword_candidates = []
 
@@ -69,12 +73,14 @@ def retrieve_relevant_chunks(
             top_k=candidate_k,
         )
 
-    if use_keyword_search:
+    if use_vector_search and use_keyword_search:
         candidates = reciprocal_rank_fusion(
             vector_chunks=vector_candidates,
             keyword_chunks=keyword_candidates,
             rrf_k=settings.rrf_k,
         )
+    elif use_keyword_search:
+        candidates = keyword_candidates
     else:
         candidates = vector_candidates
 

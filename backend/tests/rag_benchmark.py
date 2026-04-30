@@ -93,6 +93,7 @@ def evaluate_keywords(matches, expected_keywords):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--reranker", action="store_true")
+    parser.add_argument("--bm25-only", action="store_true")
     parser.add_argument("--keyword", action="store_true")
     args = parser.parse_args()
     pdf_dir = Path(settings.pdf_dir)
@@ -120,8 +121,9 @@ def main():
             question=question,
             doc_id=doc_id,
             top_k=5,
+            use_vector_search=not args.bm25_only,
+            use_keyword_search=args.keyword or args.bm25_only,
             use_reranker=args.reranker,
-            use_keyword_search=args.keyword,
         )
 
         evaluation = evaluate_keywords(matches, expected_keywords)

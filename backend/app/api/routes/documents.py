@@ -6,6 +6,7 @@ from datetime import datetime
 
 from app.core.config import settings
 from app.db.session import SessionLocal, engine, Base
+from app.models.chat import ChatSession, ChatMessage
 from app.models.document import Document
 # from app.models.highlight import Highlight
 
