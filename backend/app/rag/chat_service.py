@@ -8,6 +8,12 @@ from app.core.config import settings
 from app.models.chat import ChatMessage, ChatSession
 from app.rag.llm import ask_local_llm
 
+import json
+from typing import Any, Dict, List, Optional
+
+from sqlalchemy.orm import Session
+
+from app.models.chat import ChatMessage, ChatSession
 
 def get_or_create_chat_session(
     db: Session,
@@ -154,3 +160,48 @@ def answer_chat_message(
         "answer": answer,
         "sources": sources,
     }
+
+
+def get_latest_session_for_document(
+    db: Session,
+    document_id: str,
+) -> Optional[ChatSession]:
+    return (
+        db.query(ChatSession)
+        .filter(ChatSession.document_id == document_id)
+        .order_by(ChatSession.created_at.desc())
+        .first()
+    )
+
+
+def get_messages_for_session(
+    db: Session,
+    session_id: str,
+) -> List[Dict[str, Any]]:
+    messages = (
+        db.query(ChatMessage)
+        .filter(ChatMessage.session_id == session_id)
+        .order_by(ChatMessage.created_at.asc())
+        .all()
+    )
+
+    result = []
+
+    for message in messages:
+        sources = []
+
+        if message.sources_json:
+            try:
+                sources = json.loads(message.sources_json)
+            except Exception:
+                sources = []
+
+        result.append({
+            "id": message.id,
+            "role": message.role,
+            "content": message.content,
+            "sources": sources,
+            "created_at": message.created_at.isoformat(),
+        })
+
+    return result

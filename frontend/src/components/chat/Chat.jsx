@@ -1,10 +1,10 @@
 import { useState, useRef, useEffect } from "react";
-import { useApp } from "../../AppContext";
+import { api } from "../../api/client";
 import "./Chat.css";
 
-const Chat = ({ pdfUrl }) => {
-  const { vectorService, ollama } = useApp();
+const Chat = ({ documentId }) => {
   const [isOpen, setIsOpen] = useState(false);
+  const [sessionId, setSessionId] = useState(null);
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
@@ -29,26 +29,44 @@ const Chat = ({ pdfUrl }) => {
     if (!input.trim() || isLoading) return;
 
     const userMessage = input.trim();
+
     setInput("");
-    setMessages((prev) => [...prev, { role: "user", content: userMessage }]);
+    setMessages((prev) => [
+      ...prev,
+      {
+        role: "user",
+        content: userMessage,
+      },
+    ]);
     setIsLoading(true);
 
     try {
-      // Search the vector database for relevant context
-      // Filter by current PDF source if pdfUrl is provided
-      const searchResults = await vectorService.search(userMessage, 5, pdfUrl || null);
-      
-      // Use OllamaService to answer the question with context
-      const response = await ollama.answerQuestion(userMessage, searchResults);
-      
-      setMessages((prev) => [...prev, { role: "assistant", content: response }]);
-    } catch (error) {
-      console.error("Chat error:", error);
+      const result = await api.chat({
+        sessionId,
+        documentId,
+        message: userMessage,
+      });
+
+      setSessionId(result.session_id);
+
       setMessages((prev) => [
         ...prev,
         {
           role: "assistant",
-          content: "Sorry, I encountered an error while processing your question. Please make sure the PDF has been processed and embedded. Error: " + error.message,
+          content: result.answer,
+          sources: result.sources || [],
+        },
+      ]);
+    } catch (error) {
+      console.error("Chat error:", error);
+
+      setMessages((prev) => [
+        ...prev,
+        {
+          role: "assistant",
+          content:
+            "Sorry, I encountered an error while processing your message. Error: " +
+            error.message,
         },
       ]);
     } finally {
@@ -56,7 +74,29 @@ const Chat = ({ pdfUrl }) => {
     }
   };
 
-  const handleKeyPress = (e) => {
+  useEffect(() => {
+    async function loadExistingChat() {
+      if (!documentId) return;
+
+      try {
+        const result = await api.getDocumentChat(documentId);
+
+        if (result.session_id) {
+          setSessionId(result.session_id);
+          setMessages(result.messages || []);
+        } else {
+          setSessionId(null);
+          setMessages([]);
+        }
+      } catch (error) {
+        console.error("Failed to load existing chat:", error);
+      }
+    }
+
+    loadExistingChat();
+  }, [documentId]);
+
+  const handleKeyDown = (e) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       handleSend();
@@ -65,7 +105,6 @@ const Chat = ({ pdfUrl }) => {
 
   return (
     <>
-      {/* Floating Chat Button */}
       <button
         className={`chat-button ${isOpen ? "chat-button-hidden" : ""}`}
         onClick={() => setIsOpen(true)}
@@ -74,11 +113,11 @@ const Chat = ({ pdfUrl }) => {
         💬
       </button>
 
-      {/* Chat Window */}
       {isOpen && (
         <div className="chat-container">
           <div className="chat-header">
             <h3 className="chat-title">PDF Assistant</h3>
+
             <button
               className="chat-close-button"
               onClick={() => setIsOpen(false)}
@@ -91,9 +130,9 @@ const Chat = ({ pdfUrl }) => {
           <div className="chat-messages">
             {messages.length === 0 ? (
               <div className="chat-welcome">
-                <p>Ask me anything about this PDF document!</p>
+                <p>Ask me anything.</p>
                 <p className="chat-welcome-hint">
-                  I can answer questions based on the content that has been embedded.
+                  For now, this chat is connected to the local backend LLM. PDF retrieval will be added next.
                 </p>
               </div>
             ) : (
@@ -103,9 +142,20 @@ const Chat = ({ pdfUrl }) => {
                   className={`chat-message chat-message-${msg.role}`}
                 >
                   <div className="chat-message-content">{msg.content}</div>
+
+                  {msg.sources?.length > 0 && (
+                    <div className="chat-sources">
+                      {msg.sources.slice(0, 3).map((source, i) => (
+                        <span key={i} className="chat-source">
+                          Page {source.page}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
               ))
             )}
+
             {isLoading && (
               <div className="chat-message chat-message-assistant">
                 <div className="chat-message-content">
@@ -113,6 +163,7 @@ const Chat = ({ pdfUrl }) => {
                 </div>
               </div>
             )}
+
             <div ref={messagesEndRef} />
           </div>
 
@@ -122,11 +173,12 @@ const Chat = ({ pdfUrl }) => {
               className="chat-input"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              onKeyPress={handleKeyPress}
-              placeholder="Ask a question about the PDF..."
+              onKeyDown={handleKeyDown}
+              placeholder="Ask a question..."
               rows={2}
               disabled={isLoading}
             />
+
             <button
               className="chat-send-button"
               onClick={handleSend}
@@ -142,4 +194,3 @@ const Chat = ({ pdfUrl }) => {
 };
 
 export default Chat;
-

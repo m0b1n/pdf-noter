@@ -343,14 +343,34 @@ function PdfHighlighterViewer({ url, onBack }) {
 
   const [pdfDocument, setPdfDocument] = useState(null);
   const [zoom, setZoom] = useState(1.0);
+  const [highlightEditMode, setHighlightEditMode] = useState(false);
+  const [highlightCreateMode, setHighlightCreateMode] = useState(false);
 
   const [totalPages, setTotalPages] = useState(null);
 
-  /**
-   * IMPORTANT CHANGE:
-   * Notify the backend that this document was opened.
-   * Backend can record last_opened_at, or later kick off indexing, etc.
-   */
+  
+  useEffect(() => {
+    const updateModes = (event) => {
+      setHighlightEditMode(event.altKey);
+      setHighlightCreateMode(event.ctrlKey || event.metaKey);
+    };
+
+    const resetModes = () => {
+      setHighlightEditMode(false);
+      setHighlightCreateMode(false);
+    };
+
+    window.addEventListener("keydown", updateModes);
+    window.addEventListener("keyup", updateModes);
+    window.addEventListener("blur", resetModes);
+
+    return () => {
+      window.removeEventListener("keydown", updateModes);
+      window.removeEventListener("keyup", updateModes);
+      window.removeEventListener("blur", resetModes);
+    };
+  }, []);
+
   useEffect(() => {
     if (!docId) return;
     api.markOpen(docId).catch((e) => {
@@ -759,6 +779,8 @@ function PdfHighlighterViewer({ url, onBack }) {
       const color = highlight.comment?.color || DEFAULT_COLOR;
 
       const rects = highlight.position?.rects || [];
+      const highlightPointerEvents = highlightEditMode ? "auto" : "none";
+      const highlightCursor = highlightEditMode ? "pointer" : "text";
 
       const openEditor = () => {
         setTip(
@@ -793,8 +815,8 @@ function PdfHighlighterViewer({ url, onBack }) {
                 borderBottom: `3px solid ${color}`,
                 boxShadow: isScrolledTo ? `0 2px 0 0 ${color}` : "none",
                 boxSizing: "border-box",
-                pointerEvents: "auto",
-                cursor: "pointer",
+                pointerEvents: highlightPointerEvents,
+                cursor: highlightCursor,
               }
             : {
                 position: "absolute",
@@ -806,8 +828,8 @@ function PdfHighlighterViewer({ url, onBack }) {
                 opacity: 0.45,
                 borderRadius: "2px",
                 outline: isScrolledTo ? `2px solid ${color}` : "none",
-                pointerEvents: "auto",
-                cursor: "pointer",
+                pointerEvents: highlightPointerEvents,
+                cursor: highlightCursor,
               };
 
         return (
@@ -815,6 +837,8 @@ function PdfHighlighterViewer({ url, onBack }) {
             key={i}
             style={style}
             onClick={(e) => {
+              if (!highlightEditMode) return;
+
               e.stopPropagation();
               openEditor();
             }}
@@ -855,24 +879,40 @@ function PdfHighlighterViewer({ url, onBack }) {
               </div>
             </div>
           }
-          onMouseOver={(popupContent) => setTip(highlight, () => popupContent)}
-          onMouseOut={hideTip}
+          onMouseOver={(popupContent) => {
+            if (highlightEditMode) {
+              setTip(highlight, () => popupContent);
+            }
+          }}
+          onMouseOut={() => {
+            if (highlightEditMode) {
+              hideTip();
+            }
+          }}
           key={highlight.id || index}
         >
           <div
             className="custom-highlight-layer"
-            style={{ position: "absolute", inset: 0 }}
+            style={{
+              position: "absolute",
+              inset: 0,
+              pointerEvents: highlightEditMode ? "auto" : "none",
+            }}
           >
             {renderRects}
           </div>
         </Popup>
       );
     },
-    [deleteHighlight, updateHighlight]
+    [deleteHighlight, updateHighlight, highlightEditMode]
   );
 
   const handleSelectionFinished = useCallback(
     (position, content, hideTipAndSelection, transformSelection) => {
+      if (!highlightCreateMode) {
+        return null;
+      }
+
       return (
         <SelectionTip
           onOpen={transformSelection}
@@ -898,7 +938,7 @@ function PdfHighlighterViewer({ url, onBack }) {
         />
       );
     },
-    [addHighlight]
+    [addHighlight, highlightCreateMode]
   );
 
   const jumpToPage = useCallback((pageNumber) => {
@@ -925,8 +965,7 @@ function PdfHighlighterViewer({ url, onBack }) {
       <SummaryModal isOpen={!!activeSummary} onClose={handleCloseModal} summary={activeSummary} />
 
       {/* You should pass docId instead of a URL once Chat is moved to backend */}
-      <Chat pdfUrl={docId} />
-
+      <Chat documentId={docId} />
       {pdfDocument && <BookmarkSidebar pdfDocument={pdfDocument} onJumpToPage={jumpToPage} />}
 
       {/* PDF Viewer */}
@@ -951,7 +990,7 @@ function PdfHighlighterViewer({ url, onBack }) {
                 pdfDocument={pdfDoc}
                 highlights={highlights}
                 pdfScaleValue={zoom}
-                enableAreaSelection={(event) => event.altKey}
+                enableAreaSelection={(event) => event.shiftKey}
                 onSelectionFinished={handleSelectionFinished}
                 onScrollChange={() => {}}
                 highlightTransform={highlightTransform}
