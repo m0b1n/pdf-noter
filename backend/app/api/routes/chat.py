@@ -66,6 +66,8 @@ def chat(request: ChatRequest, db: Session = Depends(get_db)):
     
 @router.get("/chat/document/{document_id}", response_model=ChatSessionResponse)
 def get_document_chat(document_id: str, db: Session = Depends(get_db)):
+    if not document_id:
+        raise ValueError("document_id is required for PDF chat")
     session = get_latest_session_for_document(
         db=db,
         document_id=document_id,

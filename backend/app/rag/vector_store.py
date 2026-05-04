@@ -20,6 +20,49 @@ def get_collection() -> Collection:
         metadata={"hnsw:space": "cosine"},
     )
 
+def get_chunks_by_page_window(
+    doc_id: str,
+    page: int,
+    start_chunk: int,
+    end_chunk: int,
+) -> List[Dict[str, Any]]:
+    collection = get_collection()
+
+    result = collection.get(
+        where={"doc_id": doc_id},
+        include=["documents", "metadatas"],
+    )
+
+    ids = result.get("ids", [])
+    documents = result.get("documents", [])
+    metadatas = result.get("metadatas", [])
+
+    matches = []
+
+    for item_id, text, metadata in zip(ids, documents, metadatas):
+        if not metadata:
+            continue
+
+        if metadata.get("doc_id") != doc_id:
+            continue
+
+        if int(metadata.get("page", -1)) != int(page):
+            continue
+
+        chunk_index = int(metadata.get("chunk_index", -1))
+
+        if start_chunk <= chunk_index <= end_chunk:
+            matches.append({
+                "id": item_id,
+                "text": text,
+                "metadata": metadata,
+            })
+
+    matches.sort(
+        key=lambda item: int(item["metadata"].get("chunk_index", 0))
+    )
+
+    return matches
 
 def get_document_chunk_metadatas(doc_id: str) -> List[Dict[str, Any]]:
     collection = get_collection()

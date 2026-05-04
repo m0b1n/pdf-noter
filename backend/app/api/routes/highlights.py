@@ -53,30 +53,29 @@ def create_highlight(
     selected_text = (payload.content or {}).get("text", "").strip()
     if not selected_text:
         raise HTTPException(status_code=400, detail="Selected text cannot be empty")
-    
+    print(payload)
     print(f"Received highlight creation request for document {doc_id} with selected text: '{selected_text}' \n Context sentence: '{payload.contextSentence}' \n Context paragraph: '{payload.contextParagraph}'")
     try:
-        llm_data = call_llm(selected_text=selected_text,
-                            context_sentence=payload.contextSentence,
-                            context_paragraph=payload.contextParagraph
-                    )
+        # llm_data = call_llm(selected_text=selected_text,
+        #                     context_sentence=payload.contextSentence,
+        #                     context_paragraph=payload.contextParagraph
+        #             )
 
-        ai_data = {
-            "meaning": llm_data.get("meaning", ""),
-            "synonyms": llm_data.get("synonyms", []),
-            "persianMeaning": llm_data.get("persian_meaning", ""),
-            "exampleEn": llm_data.get("example_en", ""),
-        }
+        # ai_data = {
+        #     "meaning": llm_data.get("meaning", ""),
+        #     "synonyms": llm_data.get("synonyms", []),
+        #     "persianMeaning": llm_data.get("persian_meaning", ""),
+        #     "exampleEn": llm_data.get("example_en", ""),
+        # }
 
-        generated_comment = format_comment(llm_data)
+        # generated_comment = format_comment(llm_data)
 
         user_note = (payload.noteText or "").strip()
-        if user_note and generated_comment:
-            comment_text = f"{user_note}\n\n{generated_comment}"
-        elif user_note:
-            comment_text = user_note
+        if user_note:
+            comment_text = f"{user_note}"
         else:
-            comment_text = generated_comment or ""
+            comment_text = "No user note provided."
+
 
         comment = {
             "text": comment_text,
@@ -95,7 +94,7 @@ def create_highlight(
         content=payload.content,
         position=payload.position,
         comment=comment,
-        ai_data=ai_data,
+        ai_data=None,
         status=status,
     )
 

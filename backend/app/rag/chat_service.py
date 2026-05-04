@@ -7,13 +7,8 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.models.chat import ChatMessage, ChatSession
 from app.rag.llm import ask_local_llm
+from app.rag.retriever import retrieve_relevant_chunks, expand_retrieved_chunks
 
-import json
-from typing import Any, Dict, List, Optional
-
-from sqlalchemy.orm import Session
-
-from app.models.chat import ChatMessage, ChatSession
 
 def get_or_create_chat_session(
     db: Session,
@@ -77,7 +72,7 @@ def get_recent_chat_history(
 
 def format_chat_history(messages: List[ChatMessage]) -> str:
     if not messages:
-        return "No previous conversation."
+        return "No previous conversation is available."
 
     lines = []
 
@@ -88,20 +83,82 @@ def format_chat_history(messages: List[ChatMessage]) -> str:
     return "\n".join(lines)
 
 
-def build_prompt(
+def serialize_sources(chunks: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    sources = []
+
+    for chunk in chunks:
+        metadata = chunk.get("metadata") or {}
+
+        sources.append(
+            {
+                "doc_id": metadata.get("doc_id"),
+                "page": metadata.get("page"),
+                "chunk_index": metadata.get("chunk_index"),
+                "text": chunk.get("text"),
+                "vector_score": chunk.get("score"),
+                "keyword_score": chunk.get("keyword_score"),
+                "rrf_score": chunk.get("rrf_score"),
+                "vector_rank": chunk.get("vector_rank"),
+                "bm25_rank": chunk.get("bm25_rank"),
+                "retrieval_sources": chunk.get("retrieval_sources"),
+            }
+        )
+
+    return sources
+
+
+def format_pdf_context(chunks: List[Dict[str, Any]]) -> str:
+    if not chunks:
+        return "No relevant PDF context was found."
+
+    parts = []
+
+    for index, chunk in enumerate(chunks, start=1):
+        metadata = chunk.get("metadata") or {}
+
+        doc_id = metadata.get("doc_id", "unknown document")
+        page = metadata.get("page", "unknown page")
+        chunk_index = metadata.get("chunk_index", "unknown chunk")
+        text = chunk.get("text", "")
+
+        parts.append(
+            f"[Source {index}]\n"
+            f"Document: {doc_id}\n"
+            f"Page: {page}\n"
+            f"Chunk: {chunk_index}\n"
+            f"Text:\n{text}"
+        )
+
+    return "\n\n".join(parts)
+
+
+def build_rag_prompt(
     current_message: str,
     recent_history: List[ChatMessage],
+    chunks: List[Dict[str, Any]],
 ) -> str:
     history_text = format_chat_history(recent_history)
+    pdf_context = format_pdf_context(chunks)
 
     return f"""
 You are a helpful PDF assistant.
 
-Use the recent conversation to understand context and follow-up questions.
-For now, answer normally. Later, PDF retrieval context will be added.
+You must answer using the provided PDF context whenever the question is about the document.
+Use the recent conversation only to understand follow-up questions and user intent.
+
+Rules:
+- If the PDF context contains the answer, answer from the PDF context.
+- If the PDF context only contains part of a list, do not guess the missing items. Say exactly which items are present in the provided context and say that the remaining items were not retrieved.
+- Do not invent facts.
+- Do not pretend to remember information unless it appears in the recent conversation.
+- When useful, mention page numbers from the sources.
+- Keep the answer clear and concise.
 
 Recent conversation:
 {history_text}
+
+PDF context:
+{pdf_context}
 
 Current user message:
 {current_message}
@@ -116,13 +173,15 @@ def answer_chat_message(
     document_id: Optional[str],
     session_id: Optional[str] = None,
 ) -> Dict[str, Any]:
+    if not document_id:
+        raise ValueError("document_id is required for PDF chat.")
+
     session = get_or_create_chat_session(
         db=db,
         session_id=session_id,
         document_id=document_id,
     )
 
-    # Save current user message first
     save_chat_message(
         db=db,
         session_id=session.id,
@@ -130,22 +189,39 @@ def answer_chat_message(
         content=message,
     )
 
-    # Load recent history after saving user message,
-    # so the current message appears in the conversation context.
     recent_history = get_recent_chat_history(
         db=db,
         session_id=session.id,
         limit=settings.chat_history_limit,
     )
 
-    prompt = build_prompt(
+    retrieved_chunks = retrieve_relevant_chunks(
+    question=message,
+    doc_id=document_id,
+    top_k=settings.chat_context_chunks,
+    use_keyword_search=True,
+    use_reranker=False,
+)
+
+    chunks = expand_retrieved_chunks(
+        retrieved_chunks,
+        before=settings.rag_expand_before,
+        after=settings.rag_expand_after,
+    )
+
+    sources = serialize_sources(chunks)
+    
+    print("RAG SOURCES:")
+    for source in sources:
+        print(source["page"], source["text"][:120])
+
+    prompt = build_rag_prompt(
         current_message=message,
         recent_history=recent_history,
+        chunks=chunks,
     )
 
     answer = ask_local_llm(prompt)
-
-    sources: List[Dict[str, Any]] = []
 
     save_chat_message(
         db=db,
@@ -154,6 +230,7 @@ def answer_chat_message(
         content=answer,
         sources=sources,
     )
+
 
     return {
         "session_id": session.id,
@@ -196,12 +273,14 @@ def get_messages_for_session(
             except Exception:
                 sources = []
 
-        result.append({
-            "id": message.id,
-            "role": message.role,
-            "content": message.content,
-            "sources": sources,
-            "created_at": message.created_at.isoformat(),
-        })
+        result.append(
+            {
+                "id": message.id,
+                "role": message.role,
+                "content": message.content,
+                "sources": sources,
+                "created_at": message.created_at.isoformat(),
+            }
+        )
 
     return result
