@@ -1,8 +1,11 @@
 import json
 import os
+from dotenv import load_dotenv
 from typing import Any
 
 from ollama import Client
+
+load_dotenv()
 
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen2.5:7b")
 OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://ollama:11434")
@@ -116,6 +119,7 @@ def call_llm(
     context_sentence: str | None = None,
     context_paragraph: str | None = None,
 ) -> dict[str, Any]:
+    print(OLLAMA_HOST, OLLAMA_MODEL)
     response = client.chat(
         model=OLLAMA_MODEL,
         messages=build_messages(
@@ -131,4 +135,6 @@ def call_llm(
 
     content = response["message"]["content"]
     parsed = extract_json(content)
+    print(f"Raw LLM response: {content}")
+    print(f"Parsed LLM response: {parsed}")
     return normalize_qwen_output(parsed)

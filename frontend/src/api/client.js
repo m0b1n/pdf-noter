@@ -52,4 +52,29 @@ export const api = {
     if (!r.ok) throw new Error(await r.text());
     return r.json();
   },
+
+  chat: async ({ sessionId, documentId, message }) => {
+    const r = await fetch(`${API_BASE}/api/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        session_id: sessionId,
+        document_id: documentId,
+        message,
+      }),
+    });
+
+    if (!r.ok) throw new Error(await r.text());
+    return r.json();
+  },
+
+  getDocumentChat: async (documentId) => {
+    const r = await fetch(
+      `${API_BASE}/api/chat/document/${encodeURIComponent(documentId)}`
+    );
+
+    if (!r.ok) throw new Error(await r.text());
+    return r.json();
+  },
 };
+
